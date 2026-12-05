@@ -55,6 +55,7 @@ There is a homepage too, with a viewer you can scrub:
 - [How a page talks to seekreel](#how-a-page-talks-to-seekreel)
 - [Animating with GSAP](#animating-with-gsap)
 - [3D with three.js](#3d-with-threejs)
+- [Lottie](#lottie)
 - [React stages](#react-stages)
 - [Footage: screen recordings and editing](#footage-screen-recordings-and-editing)
 - [Commands](#commands)
@@ -210,6 +211,54 @@ before committing to a pass.
 `examples/three-orbit` is a working eight-second scene. For an `AnimationMixer`,
 use `mixer.setTime(t)` rather than `mixer.update(delta)` — the same move as
 GSAP's `tl.time(t)`.
+
+---
+
+## Lottie
+
+A Lottie animation is a JSON file that lottie-web would normally play on its own
+clock. In a stage it never plays: autoplay is off, and the one frame the page
+shows is chosen from `t`.
+
+```js
+const t = parseFloat(new URLSearchParams(location.search).get("t") || "0");
+const animationData = await (await fetch("./logo.json")).json();   // edit colours/text here, before loading
+const anim = lottie.loadAnimation({ container, renderer: "svg", autoplay: false, loop: false, animationData });
+anim.addEventListener("DOMLoaded", () => {
+  const frame = Math.min(Math.max(t * animationData.fr, 0), anim.totalFrames - 1);  // the animation's own fr
+  anim.goToAndStop(frame, true);   // true = frames; without it the first argument is milliseconds
+  document.documentElement.setAttribute("data-seekreel-ready", "1");
+});
+```
+
+The rules:
+
+- **`goToAndStop(frame, true)`.** The second argument says the first is a frame
+  number. Leave it out and the first argument is read as milliseconds.
+- **Convert seconds with the animation's own rate.** `animationData.fr` is the
+  frame rate the animation was authored at, and it need not match the film's
+  `fps`. Clamp to `totalFrames - 1`, or the last frame of the film can fall off
+  the end of the animation.
+- **`autoplay: false`, and never `play()` or `setSpeed()`.** Seek once, after
+  `DOMLoaded` (or `data_ready`) has fired — seeking before the animation has
+  built its DOM does nothing.
+- **Use the SVG renderer.** It is plain DOM, so no `"webgl"` flag is needed and
+  frames come out byte-identical between renders.
+- **Change colours or text at runtime** by editing `animationData` before
+  `loadAnimation` — a fill is `c.k = [r, g, b, a]` in 0–1 values, a text layer's
+  string is `t.d.k[0].s.t`.
+- **`.lottie` files are zips.** lottie-web reads JSON only: unzip the `.lottie`
+  and use the JSON inside, or load it with `@lottiefiles/dotlottie-web` instead.
+- **Images and fonts** referenced by the animation must be served from the stage
+  folder, like any other asset.
+
+lottie-web is fetched, not installed: `examples/lottie-reveal` is a three-second
+logo reveal drawn in a hand-written `logo.json`.
+
+```sh
+sh examples/lottie-reveal/setup.sh         # lottie-web, fetched
+seekreel build -c examples/lottie-reveal/seekreel.config.json
+```
 
 ---
 
@@ -621,6 +670,14 @@ on every machine.
 ```sh
 sh examples/three-orbit/setup.sh           # three.js, fetched
 seekreel build -c examples/three-orbit/seekreel.config.json
+```
+
+`examples/lottie-reveal` is three seconds of Lottie: a hand-written shape
+animation, seeked with `goToAndStop(frame, true)` and never played.
+
+```sh
+sh examples/lottie-reveal/setup.sh         # lottie-web, fetched
+seekreel build -c examples/lottie-reveal/seekreel.config.json
 ```
 
 `examples/react-stage` is six seconds of React with no build step: browser

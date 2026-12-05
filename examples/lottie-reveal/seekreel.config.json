@@ -1,0 +1,13 @@
+{
+  "name": "lottie-reveal",
+  "stage": "stage.html",
+  "duration": 3,
+  "fps": 30,
+  "width": 1080,
+  "height": 1080,
+  "background": "#0b0d10",
+  "poster": 2.5,
+  "variants": [
+    { "name": "" }
+  ]
+}

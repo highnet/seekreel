@@ -9,6 +9,7 @@ gsap.min.js
 strudel.mjs
 three.module.js
 three.core.js
+lottie_svg.min.js
 # React, fetched as browser modules by the react-stage example.
 vendor/
 grain.png

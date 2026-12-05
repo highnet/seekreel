@@ -77,6 +77,15 @@ camera.lookAt(0, 1.1, 0);
 renderer.render(scene, camera);
 document.documentElement.setAttribute("data-seekreel-ready", "1");`;
 
+const LOTTIE_STAGE = `const t = parseFloat(new URLSearchParams(location.search).get("t") || "0");
+const animationData = await (await fetch("./logo.json")).json();   // edit colours/text here, before loading
+const anim = lottie.loadAnimation({ container, renderer: "svg", autoplay: false, loop: false, animationData });
+anim.addEventListener("DOMLoaded", () => {
+  const frame = Math.min(Math.max(t * animationData.fr, 0), anim.totalFrames - 1);  // the animation's own fr
+  anim.goToAndStop(frame, true);   // true = frames; without it the first argument is milliseconds
+  document.documentElement.setAttribute("data-seekreel-ready", "1");
+});`;
+
 const REACT_STAGE = `import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { time, renderReact } from "/_seekreel/stage.js";
@@ -185,6 +194,12 @@ export default function AgentBrief({ onLeave }: { onLeave: () => void }) {
       'Set "webgl": true for three.js or raw WebGL — software GL, identical output per machine.',
       '```js',
       THREE_STAGE,
+      '```',
+      '',
+      '## Lottie',
+      'Never play: autoplay false, goToAndStop(t * fr, true) after DOMLoaded, SVG renderer, no webgl flag.',
+      '```js',
+      LOTTIE_STAGE,
       '```',
       '',
       '## Commands',
@@ -312,6 +327,20 @@ node bin/seekreel.ts doctor
         <Pre className="mt-5">{THREE_STAGE}</Pre>
       </Section>
 
+      <Section title="Lottie">
+        <p className="max-w-[68ch] leading-relaxed text-muted">
+          A Lottie animation is seeked, never played: <code className="data text-ink">autoplay: false</code>,
+          then after <code className="data text-ink">DOMLoaded</code> one call to{' '}
+          <code className="data text-ink">goToAndStop(frame, true)</code> — the{' '}
+          <code className="data text-ink">true</code> means frames, not milliseconds — with the frame
+          converted from <code className="data text-ink">t</code> at the animation&apos;s own{' '}
+          <code className="data text-ink">fr</code>. The SVG renderer is plain DOM, so it needs no webgl
+          flag. Edit <code className="data text-ink">animationData</code> before loading to change colours
+          or text; unzip a <code className="data text-ink">.lottie</code> to its JSON first.
+        </p>
+        <Pre className="mt-5">{LOTTIE_STAGE}</Pre>
+      </Section>
+
       <Section title="React">
         <p className="max-w-[68ch] leading-relaxed text-muted">
           A component tree that is a pure function of <code className="data text-ink">t</code> is a
@@ -414,6 +443,7 @@ node bin/seekreel.ts doctor
           {[
             ['examples/linkedin-promo', 'sixteen seconds, plain JavaScript, a Strudel soundtrack, five deliverables from one render'],
             ['examples/three-orbit', 'eight seconds of three.js: webgl on, camera angle computed from t, frames identical across processes'],
+            ['examples/lottie-reveal', 'three seconds of Lottie: a hand-written shape animation seeked with goToAndStop, SVG renderer, no webgl'],
             ['examples/react-stage', 'six seconds of React with no build step: browser modules, htm templates, flushSync'],
             ['examples/screen-demo', 'nine seconds of edited screen recording: trims, a timelapse, a freeze, transitions, a punch-in and captions'],
             ['examples/collection-dex', 'forty-three seconds, a paused GSAP timeline, a JSON cue sheet'],

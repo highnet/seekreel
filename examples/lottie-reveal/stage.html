@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>seekreel — Lottie stage</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1080px; height: 1080px; overflow: hidden; background: #0b0d10; }
+  #anim { width: 1080px; height: 1080px; }
+</style>
+
+<div id="anim"></div>
+
+<script src="./lottie_svg.min.js"></script>
+<script>
+/*
+ * A Lottie stage.
+ *
+ * lottie-web wants to play an animation on its own clock. Here it never does:
+ * autoplay is off, nothing calls play() or setSpeed(), and the one frame this
+ * page shows is chosen from `t` with goToAndStop(frame, true). The `true`
+ * matters — without it the first argument is read as milliseconds.
+ *
+ * The animation has its own frame rate (`fr` in the JSON), which need not match
+ * the film's. Seconds are converted with the animation's rate, not seekreel's.
+ */
+const t = parseFloat(new URLSearchParams(location.search).get("t") || "0");
+
+fetch("./logo.json")
+  .then((r) => r.json())
+  .then((animationData) => {
+    /* Runtime edits go here, before loadAnimation: colours, text, anything in
+       the JSON. Example: animationData.layers[1].shapes[0].it[1].c.k = [1,0.8,0,1]; */
+    const anim = lottie.loadAnimation({
+      container: document.getElementById("anim"),
+      renderer: "svg",
+      loop: false,
+      autoplay: false,
+      animationData,
+    });
+    anim.addEventListener("DOMLoaded", () => {
+      const last = anim.totalFrames - 1;
+      const frame = Math.min(Math.max(t * animationData.fr, 0), last);
+      anim.goToAndStop(frame, true);
+      document.documentElement.setAttribute("data-seekreel-ready", "1");
+    });
+  });
+</script>

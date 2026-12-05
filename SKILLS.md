@@ -132,6 +132,33 @@ document.documentElement.setAttribute("data-seekreel-ready", "1");
   and import three.js inside the window that needs it if only part of the film
   is 3D.
 
+## Lottie
+
+lottie-web never plays in a stage; it is seeked to the frame for `t`:
+
+```js
+const t = parseFloat(new URLSearchParams(location.search).get("t") || "0");
+const animationData = await (await fetch("./logo.json")).json();   // edit colours/text here, before loading
+const anim = lottie.loadAnimation({ container, renderer: "svg", autoplay: false, loop: false, animationData });
+anim.addEventListener("DOMLoaded", () => {
+  const frame = Math.min(Math.max(t * animationData.fr, 0), anim.totalFrames - 1);  // the animation's own fr
+  anim.goToAndStop(frame, true);   // true = frames; without it the first argument is milliseconds
+  document.documentElement.setAttribute("data-seekreel-ready", "1");
+});
+```
+
+- `goToAndStop(frame, true)` — without `true` the first argument is milliseconds.
+- Convert seconds with the animation's own `animationData.fr`, not the film's
+  `fps`, and clamp to `totalFrames - 1`.
+- `autoplay: false`; never `play()`, `setSpeed()` or `loop`. Seek only after
+  `DOMLoaded` (or `data_ready`).
+- Use `renderer: "svg"`: no `"webgl"` flag needed, frames byte-identical.
+- Change colours or text by editing `animationData` before `loadAnimation`
+  (fills are `c.k = [r,g,b,a]` in 0–1; text is `t.d.k[0].s.t`).
+- `.lottie` is a zip: unzip it to the JSON, or use `@lottiefiles/dotlottie-web`.
+- Images and fonts the animation references must be served from the stage folder.
+- Fetch lottie-web into the project (`examples/lottie-reveal/fetch-lottie.sh`).
+
 ## React
 
 The contract is unchanged; one detail is mandatory.
@@ -378,6 +405,8 @@ you changed.
   that ships with the video.
 - `examples/three-orbit` — eight seconds of three.js: `"webgl": true`, a camera
   angle computed from `t`, and frames that match byte for byte across processes.
+- `examples/lottie-reveal` — three seconds of Lottie: a hand-written shape
+  animation seeked with `goToAndStop(frame, true)`, SVG renderer, no webgl.
 - `examples/react-stage` — six seconds of React with no build step: browser
   modules, htm templates, `flushSync`, `renderReact`.
 - `examples/collection-dex` — forty-three seconds, a paused GSAP timeline, a
