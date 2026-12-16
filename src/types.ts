@@ -146,6 +146,14 @@ export interface FootageInput {
   fit?: "cover" | "contain";
   /** JPEG quality, 2 (best) to 31. */
   quality?: number;
+  /**
+   * Where `seekreel dialogue` writes the conformed source audio, relative to
+   * the config. Footage itself only writes pictures, so this file is how the
+   * microphone comes back.
+   */
+  dialogue?: string;
+  /** Where `seekreel faces` writes a face track. Optional; not part of build. */
+  faces?: string;
   clips: ClipInput[];
 }
 
@@ -167,6 +175,10 @@ export interface Footage {
   dir: string;
   fit: "cover" | "contain";
   quality: number;
+  /** Absolute path of the conformed dialogue WAV. */
+  dialogue: string;
+  /** Absolute path of the optional face track. */
+  faces: string;
   clips: Clip[];
 }
 

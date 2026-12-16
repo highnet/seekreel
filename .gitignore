@@ -15,6 +15,8 @@ vendor/
 grain.png
 __pycache__/
 *.pyc
+# YuNet weights, downloaded by `seekreel faces` on first use.
+src/models/
 
 # site
 site/node_modules

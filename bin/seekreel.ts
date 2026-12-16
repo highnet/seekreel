@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,14 +28,17 @@ Commands
   seekreel probe <t,t,...>       render just those timestamps, into probe/
   seekreel render [a] [b]        render every frame, or only frames a..b, in place
   seekreel footage               cut the config's recorded clips into frames
+  seekreel dialogue              conform source-clip audio onto that cut (python3 + ffmpeg)
+  seekreel faces                 optional YuNet face track (python3 + opencv)
   seekreel audio                 render the soundtrack to a WAV file
   seekreel strudel               fetch the Strudel bundle the audio engine needs
   seekreel encode                turn frames (plus the WAV) into deliver/*.mp4
-  seekreel build                 footage, audio, render, then encode
-  seekreel doctor                check that Chromium and ffmpeg are available
+  seekreel build                 footage, dialogue, audio, render, then encode
+  seekreel doctor                check Chromium, ffmpeg, python, and optional opencv
 
 Options
   -c, --config <path>            which config to use (default: ./seekreel.config.json)
+  --out <path>                   where dialogue or faces writes (optional)
 
 Example
   seekreel init my-film && cd my-film && seekreel build
@@ -65,16 +69,85 @@ async function doFootage(config: Config): Promise<void> {
   );
 }
 
-function python(script: string, args: string[]): Promise<void> {
+function python(script: string, args: string[], asExpected = false): Promise<void> {
   return new Promise((resolve, reject) => {
     const bin = process.env.PYTHON ?? "python3";
     const child = spawn(bin, [script, ...args], { stdio: "inherit" });
     child.on("error", (error: Error) =>
       reject(expected(`Could not run ${bin}: ${error.message}. Point PYTHON at a python3 binary.`)),
     );
-    child.on("close", (code) =>
-      code === 0 ? resolve() : reject(new Error(`${path.basename(script)} exited ${code}`)),
-    );
+    child.on("close", (code) => {
+      if (code === 0) resolve();
+      else if (asExpected) reject(expected(`${path.basename(script)} failed.`));
+      else reject(new Error(`${path.basename(script)} exited ${code}`));
+    });
+  });
+}
+
+/** A path flag is relative to the config file, same as every path inside it. */
+function resolveAgainstRoot(config: Config, given: string | null, fallback: string): string {
+  if (!given) return fallback;
+  return path.resolve(config.root, given);
+}
+
+/**
+ * dialogue.py shells out to ffmpeg. Hand it the same binary the rest of the
+ * tool found, including ffmpeg-static when that is what `FFMPEG` is not.
+ */
+async function withFfmpeg(run: () => Promise<void>): Promise<void> {
+  const { ffmpegPath } = await encoder();
+  const previous = process.env.FFMPEG;
+  const found = previous || ffmpegPath();
+  // A missing ffmpeg-static binary should fall through to `ffmpeg` on PATH
+  // rather than being handed to the script as a path that will not run.
+  const usable = Boolean(found) && (previous != null || found === "ffmpeg" || existsSync(found));
+  if (usable && found) process.env.FFMPEG = found;
+  try {
+    await run();
+  } finally {
+    if (previous === undefined) delete process.env.FFMPEG;
+    else process.env.FFMPEG = previous;
+  }
+}
+
+async function doDialogue(config: Config, out: string | null): Promise<void> {
+  const footage = config.footage;
+  if (!footage) throw expected("This config has no footage section, so there is no dialogue to conform.");
+  const videos = footage.clips.filter((clip) => clip.kind === "video");
+  if (videos.length === 0) {
+    console.log("No video clips in the edit list, so there is no source audio to conform.");
+    return;
+  }
+  const destination = resolveAgainstRoot(config, out, footage.dialogue);
+  await withFfmpeg(() =>
+    python(path.join(PACKAGE, "src/audio/dialogue.py"), [
+      "--config", config.file,
+      "--out", destination,
+      "--footage", path.join(footage.dir, "footage.json"),
+    ], true),
+  );
+}
+
+async function doFaces(config: Config, out: string | null, step: string | null): Promise<void> {
+  const footage = config.footage;
+  if (!footage) throw expected("This config has no footage section, so there are no frames to scan for faces.");
+  if (step != null && !/^[1-9]\d*$/.test(step)) {
+    throw expected(`--step must be a positive integer, got ${JSON.stringify(step)}`);
+  }
+  const args = [
+    "--footage", path.join(footage.dir, "footage.json"),
+    "--out", resolveAgainstRoot(config, out, footage.faces),
+  ];
+  if (step) args.push("--step", step);
+  await python(path.join(PACKAGE, "src/faces.py"), args, true);
+}
+
+function pythonImports(module: string): Promise<boolean> {
+  const bin = process.env.PYTHON ?? "python3";
+  return new Promise((resolve) => {
+    const child = spawn(bin, ["-c", `import ${module}`], { stdio: "ignore" });
+    child.on("error", () => resolve(false));
+    child.on("close", (code) => resolve(code === 0));
   });
 }
 
@@ -178,10 +251,12 @@ async function main(): Promise<void> {
     } catch {
       process.exitCode = 1;
     }
+    const opencv = await pythonImports("cv2");
     console.log(`chromium   ${process.env.CHROMIUM ?? "(auto-detected)"} — ${browser}`);
     console.log(`ffmpeg     ${ffmpeg}`);
-    console.log(`python     ${process.env.PYTHON ?? "python3"} — only needed for the cues audio engine`);
+    console.log(`python     ${process.env.PYTHON ?? "python3"} — cues audio, and dialogue (with ffmpeg)`);
     console.log(`strudel    the strudel audio engine needs no python — it renders in the same chromium`);
+    console.log(`opencv     ${opencv ? "available" : "not installed"} (optional)`);
     if (formats) {
       const list = Object.entries(formats)
         .map(([name, ok]) => `${name} ${ok ? "yes" : "NO"}`)
@@ -198,8 +273,20 @@ async function main(): Promise<void> {
     await doFootage(config);
     // The cut may have changed the film's length ("duration": "footage").
     config = await loadConfig(configFile);
+    /*
+     * Footage writes pictures only. When the edit list has video, conform the
+     * source audio onto the same cut so the microphone is not thrown away.
+     * Stills and colour cards have nothing to conform.
+     */
+    if (command === "build" && config.footage?.clips.some((clip) => clip.kind === "video")) {
+      await doDialogue(config, null);
+    }
     if (command === "footage") return;
   }
+
+  if (command === "dialogue") return doDialogue(config, arg(argv, "--out"));
+  if (command === "faces") return doFaces(config, arg(argv, "--out"), arg(argv, "--step"));
+
   if (config.frames === 0 && command !== "audio" && command !== "strudel") {
     throw expected(`The film is 0 frames long. Run \`seekreel footage\` first, or set a duration.`);
   }
