@@ -63,8 +63,9 @@ step, no `dist/`, and nothing to compile before using the repository.
   `CHROMIUM=/path/to/chrome`.
 - ffmpeg with libx264. `ffmpeg-static` is an optional dependency and is used if
   present; `FFMPEG=/path/to/ffmpeg` overrides.
-- python3, **only** for the `cues` audio engine. The `strudel` engine does not
-  need it.
+- python3, for the `cues` audio engine and for `seekreel dialogue` (which also
+  needs ffmpeg). The `strudel` engine does not need it. `seekreel faces` is
+  optional and needs `opencv-python` (`pip install opencv-python`).
 
 Run `seekreel doctor` before a long render. It reports all of the above and
 which formats are encodable.
@@ -189,24 +190,49 @@ renderReact({ root: createRoot(document.getElementById("stage")), flushSync },
 
 - A config `footage` section is an edit list of clips: `{ src | still | color, from, to, speed, hold, duration, transition, label }`.
   `transition` is `"cut"` or an ffmpeg xfade name (`fade`, `fadeblack`, `wipeleft`, `slideup`, `circleopen`, `zoomin`, …), or `{ type, duration }`.
-- `seekreel footage` writes `<out>/frames/NNNNN.jpg` (one per film frame) and `<out>/footage.json` (each clip's `start`/`end` in film time). `build` runs it first.
+- `footage.dialogue` is the conformed source WAV (default `audio/dialogue.wav`). `footage.faces` is the optional face track (default `<out>/face-track.json`). Paths are relative to the config file.
+- `seekreel footage` writes `<out>/frames/NNNNN.jpg` (one per film frame) and `<out>/footage.json` (each clip's `start`/`end` in film time, plus the transition overlap). `build` runs it first.
+- `seekreel dialogue` (`--out` optional) reads `footage.clips` (`src`/`from`/`to`/`speed`/`hold`) and `footage.json` (film-time `start`, transition duration per label). Per video clip: `atrim` → `atempo` (chain factors when speed is outside 0.5–2) → `apad` for `hold` → stereo 48 kHz, with a soft fade on each edge (across the transition when clips overlap). Placed at `clip.start`, peak-limited to ~0.9, written as a stereo WAV the length of the film. Prints one line per placed clip and a summary. Needs python3 and ffmpeg. `build` runs it after footage when any clip is video. A clip with no audio stream is skipped; if none have audio, it writes nothing and exits 0.
+- Mix `audio/dialogue.wav` under the bed yourself (a cue-sheet `tracks` entry at `0`, or the project mixer). seekreel does not auto-duck for source dialogue. Ducking stays on the cue sheet, for voiceover you placed by hand.
+- `seekreel faces` (`--out` optional; `--step` overrides sampling) is not part of `build`. Needs `opencv-python`; if it is missing the command tells you to `pip install opencv-python`. Downloads YuNet once to `src/models/face_detection_yunet_2023mar.onnx` (that directory is gitignored) from the opencv zoo. Walks `frames/NNNNN.jpg`, every 2nd frame when fps ≥ 20, else every frame. Keeps the largest face. Writes `{ fps, width, height, step, count, points:[{i,t,x,y,w,h,area,score,label}] }`. `label` is the footage clip containing `t` (the arriving clip during a transition). `doctor` reports opencv `available` or `not installed` (optional) and does not fail the run for it.
 - `"duration": "footage"` takes the film's length from the cut.
 - In the stage: `const film = await loadFootage("footage")`, then `await film.image(t)` for the frame, `film.byLabel(label)` / `film.clip(t)` / `film.toFilm(label, sourceSeconds)` for timing, `punchIn(points, { scale })` for zooms, `shown(a, b, fade)` for overlays, `captionAt(cues, t)` for captions.
+- `onTwos(t, fps=12)` is `Math.floor(t * fps + 1e-6) / fps` — cel timing, plate stays full film fps. `boil(t, seed=0, fps=12)` → `{x,y,rot,fat}` from a 4-frame table quantized with `onTwos`. `plateJitter(t, seed, amount=1, fps)` → CSS `translate(...) rotate(...)`.
+- `punchIn` per-point overrides: `scale`, `lead`, `hold`, `ease`. `follow(t) → {x,y}` on the options or the point aims the active punch (max envelope `k`, same as before) at `follow(t)` — a moving face — instead of the frozen click. `loadFaceTrack(url="footage/face-track.json")` → `{ points, at(t), ...json }`. `faceAt(points, t)` linearly interpolates nearest centres (`x`,`y` are centres).
+- Clip-relative captions: `captionWindow(film, cap)` → `{start,end}`. No label: the cue's `{start,end}`. `{label, src0, src1}` → film time via `(src - from) / speed` from the clip start. `{label, rel0, rel1, afterArrive?}` → offsets from the clip start, or after `transition.duration` when `afterArrive`. `captionOpacity(film, cap, fade=0.2, t)` is `shown` on that window. `captionAt(cues, t, film?)` resolves clip-relative cues when `film` is passed.
+- `layoutGlyphs(font, text, fontSize)` accepts an opentype.js Font (`charToGlyph` / `getPath` / `toPathData`) and returns `{ glyphs:[{ch,d,x,width}], width, height, baseline }`. Paths only. Do not bundle opentype, and do not invent a look for the paths.
 - Do not put a `<video>` on the stage and seek it: headless Chromium paints the wrong frame some of the time, and cannot decode H.264. Use footage.
-- Voiceover: cue sheet `tracks: [{ at, file }]` (WAV) plus `duck: { gain }` lowers the bed under it.
+- Voiceover: cue sheet `tracks: [{ at, file }]` (WAV) plus `duck: { gain }` lowers the bed under it. That duck does not apply to `dialogue.wav`; place the WAV yourself if you want it in the mix.
 - Example: `examples/screen-demo`.
+
+```js
+const faces = await loadFaceTrack();
+img.style.transform = punchIn(
+  [{ t: film.toFilm("signup", 6.1), x: 1210, y: 640, scale: 1.4, hold: 1.6 }],
+  { follow: (now) => faces.at(now) },
+);
+const cue = captionAt(
+  [{ label: "signup", src0: 2, src1: 5.5, text: "In source time" }],
+  t, film,
+);
+if (cue) caption.style.opacity = captionOpacity(film, cue);
+ink.style.transform = plateJitter(onTwos(t), 1);
+```
 
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `seekreel init [dir]` | scaffold a project from the starter template |
-| `seekreel doctor` | check Chromium, ffmpeg and the formats |
+| `seekreel doctor` | check Chromium, ffmpeg, python, formats, and whether opencv is installed (optional; a missing opencv does not fail doctor) |
 | `seekreel probe <t,t,...>` | render only those timestamps into `probe/` |
 | `seekreel render [a] [b]` | render every frame, or only frames a..b, in place |
+| `seekreel footage` | cut the footage edit list into frames and `footage.json` |
+| `seekreel dialogue` | conform source-clip audio onto that cut (python3 + ffmpeg); `--out` optional |
+| `seekreel faces` | optional YuNet face track (python3 + opencv); `--out` optional; not part of build |
 | `seekreel audio` | render the soundtrack to a WAV |
 | `seekreel encode` | cut every variant from the frames already on disk |
-| `seekreel build` | audio, then render, then encode |
+| `seekreel build` | footage, dialogue when the cut has video, audio, render, then encode |
 
 `-c, --config <path>` points any command at a config elsewhere; every path
 inside a config resolves against the config file, not the working directory.

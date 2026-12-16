@@ -45,6 +45,8 @@ export function normalizeFootage(root: string, input: FootageInput): Footage {
   if (fit !== "cover" && fit !== "contain") fail(`footage.fit must be cover or contain, got ${JSON.stringify(fit)}`);
   const quality = input.quality ?? 3;
   if (!(quality >= 2 && quality <= 31)) fail("footage.quality must be between 2 (best) and 31");
+  if (input.dialogue != null && typeof input.dialogue !== "string") fail("footage.dialogue must be a path");
+  if (input.faces != null && typeof input.faces !== "string") fail("footage.faces must be a path");
 
   const clips = input.clips.map((clip: ClipInput, index): Clip => {
     const where = `footage clip ${index}${clip.label ? ` ("${clip.label}")` : ""}`;
@@ -80,7 +82,15 @@ export function normalizeFootage(root: string, input: FootageInput): Footage {
     };
   });
 
-  return { dir: path.resolve(root, input.out ?? "footage"), fit, quality, clips };
+  const dir = path.resolve(root, input.out ?? "footage");
+  return {
+    dir,
+    fit,
+    quality,
+    dialogue: path.resolve(root, input.dialogue ?? path.join("audio", "dialogue.wav")),
+    faces: input.faces ? path.resolve(root, input.faces) : path.join(dir, "face-track.json"),
+    clips,
+  };
 }
 
 /** Run ffmpeg and hand back its stderr, which is where it reports frame counts. */
